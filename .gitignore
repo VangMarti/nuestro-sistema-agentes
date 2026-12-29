@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.env
+memory/agent_memory.json
+tareas/resultados/
+*.log
