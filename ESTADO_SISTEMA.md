@@ -1,4 +1,4 @@
-# Estado del Sistema de Agentes — 29 Dic 2026
+# Estado del Sistema de Agentes — v2 (30 Dic 2026)
 
 ## Objetivo
 Sistema multi-agente propio, construido desde cero en Python, sin frameworks pesados (LangChain, etc.).  
@@ -9,53 +9,57 @@ Diseñado para aprender y para poder automatizar tareas en segundo plano.
 ```
 nuestro_sistema/
 ├── agents/
-│   ├── base_agent.py     # Cerebro base (ciclo ReAct: Thought → Action → Observation)
-│   └── team.py           # Orquestador + equipo completo
+│   ├── base_agent.py     # Cerebro base (ReAct) + AgentError + anti-alucinación
+│   └── team.py           # Orquestador + equipo + parse_veredicto JSON
 ├── tools/
-│   ├── code_executor.py  # Ejecuta código Python de forma aislada
-│   └── web_search.py     # Búsqueda web simple (DuckDuckGo, sin API key)
+│   ├── code_executor.py  # Ejecución aislada (Docker preferido)
+│   └── web_search.py     # Búsqueda DuckDuckGo sin API key
 ├── memory/
-│   └── simple_memory.py  # Memoria persistente en JSON
-├── llm_client.py         # Cliente LLM con reintentos (soporta Groq, OpenAI, xAI...)
-├── main.py               # Punto de entrada
-├── autonomo.py           # Modo autónomo / segundo plano
-└── ESTADO_SISTEMA.md     # Este archivo
+│   └── simple_memory.py  # Memoria persistente JSON
+├── tests/
+│   └── test_sistema.py   # 9 tests unitarios
+├── llm_client.py         # LLMError + reintentos inteligentes
+├── main.py
+├── autonomo.py           # Modo segundo plano (cola robusta)
+├── requirements.txt
+└── ESTADO_SISTEMA.md
 ```
 
-## Equipo de agentes
+## Equipo
 
-| Agente          | Rol                                      | Herramientas              |
-|-----------------|------------------------------------------|---------------------------|
-| **Orquestador** | Planifica la tarea y decide el orden     | —                         |
-| **Investigador**| Busca información actual en internet     | `search_web`              |
-| **Coder**       | Escribe y **ejecuta** código Python      | `execute_python_code`     |
-| **Documentador**| Explica y documenta de forma clara       | —                         |
-| **Revisor**     | Control de calidad final                 | —                         |
+| Agente | Rol | Herramientas |
+|--------|-----|--------------|
+| Orquestador | Planifica | — |
+| Investigador | Busca en internet | search_web |
+| Coder | Escribe y ejecuta código | execute_python_code |
+| Documentador | Explica en claro | — |
+| Revisor | Calidad final (JSON estricto) | — |
 
-## Mejoras aplicadas
+## Mejoras v2 (perfilado)
 
-- Reintentos automáticos con espera creciente cuando hay error 429 (rate limit de Groq)
-- El Coder está instruido para **siempre ejecutar** el código que escribe
-- Memoria desactivada por defecto en el Coder (evita contaminación)
-- Pequeña pausa entre agentes para respetar límites de la API gratuita
-- Los resultados de todos los agentes se acumulan y se pasan al siguiente
-- Memoria persistente compartida
-- El Revisor da veredicto final (APROBADO o mejoras)
-- **Modo autónomo** listo
+- code_executor con Docker (sin red, read-only, límites) o fallback controlado
+- LLMError; no reintentar 401/400; respetar Retry-After
+- AgentError al agotar pasos
+- El agente no acepta Final Answer inventado tras un Action en la misma respuesta
+- Revisor solo aprueba con `{"aprobado": true}`
+- autonomo no borra tareas añadidas mientras corre
+- 9 tests unitarios (seguridad, cola, veredicto, anti-alucinación)
 
 ## Cómo ejecutarlo
 
 ```bash
 export GROQ_API_KEY="tu-clave"
-python3 main.py
+# Sin Docker (solo entornos de confianza):
+export PERMITIR_EJECUCION_SIN_AISLAR=1
 
-# Modo autónomo
+pip install -r requirements.txt
+python3 -m unittest discover tests
+python3 main.py
 python3 autonomo.py --loop
 ```
 
-## Notas técnicas
+## Notas
 
-- Modelo actual por defecto: `openai/gpt-oss-20b` en Groq (free tier)
-- Todo el código es propio y legible
-- No depende de LangChain ni CrewAI
-- Pensado para poder seguir evolucionando fácilmente
+- Modelo por defecto: `openai/gpt-oss-20b` (Groq free tier)
+- Sin LangChain ni CrewAI
+- Código legible y propio
