@@ -1,53 +1,80 @@
 """
 Herramienta: Ejecutar código Python.
 Esta es una de las "manos" del agente.
+
+Preferencia de seguridad:
+1. Si hay Docker → ejecuta en contenedor aislado (sin red, read-only, límites).
+2. Si no hay Docker y PERMITIR_EJECUCION_SIN_AISLAR=1 → ejecuta local con -I.
+3. Si no hay Docker y no hay permiso → no ejecuta.
 """
 
-import subprocess
-import tempfile
 import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
 from typing import Dict, Any
+
+IMAGE = "python:3.12-slim"
+
+
+def _result(success, output="", error="", returncode=-1):
+    return {
+        "success": success,
+        "output": (output or "")[:4000],
+        "error": (error or "")[:2000],
+        "returncode": returncode,
+    }
 
 
 def execute_python_code(code: str, timeout: int = 10) -> Dict[str, Any]:
-    """
-    Ejecuta código Python de forma aislada y devuelve el resultado.
-    """
-    with tempfile.NamedTemporaryFile(mode='w', suffix='.py', delete=False) as f:
-        f.write(code)
-        temp_path = f.name
+    name = f"agente-{uuid.uuid4().hex[:12]}"
+    docker = shutil.which("docker")
+
+    if docker:
+        cmd = [
+            docker, "run", "--rm", "-i",
+            "--name", name,
+            "--network", "none",
+            "--read-only",
+            "--user", "65534:65534",
+            "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges",
+            "--memory", "256m",
+            "--cpus", "1",
+            "--pids-limit", "64",
+            IMAGE, "python", "-I", "-",
+        ]
+        env = None
+    elif os.getenv("PERMITIR_EJECUCION_SIN_AISLAR") == "1":
+        cmd = [sys.executable, "-I", "-"]
+        env = {"PATH": os.defpath}
+        if "SYSTEMROOT" in os.environ:
+            env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+    else:
+        return _result(
+            False,
+            error=(
+                "Docker no está disponible: no se ejecuta código sin aislamiento. "
+                "Opciones: instala Docker, o exporta PERMITIR_EJECUCION_SIN_AISLAR=1 "
+                "(solo en entornos de confianza)."
+            ),
+        )
 
     try:
-        result = subprocess.run(
-            ['python3', temp_path],
-            capture_output=True,
-            text=True,
-            timeout=timeout
-        )
-        
-        return {
-            "success": result.returncode == 0,
-            "output": result.stdout.strip() if result.stdout else "",
-            "error": result.stderr.strip() if result.stderr else "",
-            "returncode": result.returncode
-        }
+        with tempfile.TemporaryDirectory() as cwd:
+            r = subprocess.run(
+                cmd, input=code, capture_output=True, text=True,
+                timeout=timeout, env=env, cwd=cwd,
+            )
+        return _result(r.returncode == 0, r.stdout.strip(), r.stderr.strip(), r.returncode)
     except subprocess.TimeoutExpired:
-        return {
-            "success": False,
-            "output": "",
-            "error": f"El código tardó más de {timeout} segundos y se canceló.",
-            "returncode": -1
-        }
+        if docker:
+            subprocess.run([docker, "kill", name], capture_output=True)
+        return _result(False, error=f"El código tardó más de {timeout} segundos y se canceló.")
     except Exception as e:
-        return {
-            "success": False,
-            "output": "",
-            "error": str(e),
-            "returncode": -1
-        }
-    finally:
-        if os.path.exists(temp_path):
-            os.remove(temp_path)
+        return _result(False, error=str(e))
 
 
 TOOL_DESCRIPTION = {
@@ -61,7 +88,7 @@ TOOL_DESCRIPTION = {
     "parameters": {
         "code": {
             "type": "string",
-            "description": "El código Python completo a ejecutar"
+            "description": "El código Python completo a ejecutar",
         }
-    }
+    },
 }
