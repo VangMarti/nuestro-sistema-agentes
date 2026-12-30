@@ -19,8 +19,19 @@ Sistema multi-agente de IA construido **desde cero** en Python puro (sin LangCha
 - Herramientas: ejecución de código + búsqueda web
 - **Modo autónomo** (puede trabajar en segundo plano)
 - Reintentos automáticos ante rate limits
+- Ejecución de código aislada (Docker preferido)
+- Tests unitarios
 
 ## Cómo usarlo
+
+Instala las dependencias (`pip install -r requirements.txt`) y, si puedes, Docker (`docker pull python:3.12-slim`).
+
+Sin Docker (solo desarrollo de confianza):
+```bash
+export PERMITIR_EJECUCION_SIN_AISLAR=1
+```
+
+Pruebas: `python3 -m unittest discover tests`
 
 1. Pon tu API key de Groq como variable de entorno:
    ```bash

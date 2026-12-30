@@ -4,3 +4,4 @@ __pycache__/
 memory/agent_memory.json
 tareas/resultados/
 *.log
+.DS_Store
