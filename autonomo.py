@@ -70,6 +70,7 @@ def procesar_tareas(team: Team, solo_una: bool = False):
     print(f"📋 Tareas pendientes: {len(tareas)}")
     procesadas = 0
     restantes = []
+    completadas = []
     
     for i, item in enumerate(tareas):
         if isinstance(item, str):
@@ -88,6 +89,11 @@ def procesar_tareas(team: Team, solo_una: bool = False):
             resultado = team.run(texto)
             guardar_resultado(tarea_id, texto, resultado)
             procesadas += 1
+            completadas.append(item)
+            actuales = cargar_tareas()
+            if item in actuales:
+                actuales.remove(item)
+                guardar_tareas(actuales)
             print(f"✅ Tarea [{tarea_id}] completada.")
         except Exception as e:
             print(f"❌ Error en tarea [{tarea_id}]: {e}")
@@ -95,14 +101,12 @@ def procesar_tareas(team: Team, solo_una: bool = False):
             continue
         
         if solo_una:
-            restantes.extend(tareas[i+1:])
             break
         
         time.sleep(3)
     
-    guardar_tareas(restantes)
-    
-    print(f"\n📊 Resumen: {procesadas} tarea(s) completada(s). Quedan {len(restantes)} pendiente(s).")
+    pendientes = len(cargar_tareas())
+    print(f"\n📊 Resumen: {procesadas} tarea(s) completada(s). Quedan {pendientes} pendiente(s).")
     return procesadas
 
 
