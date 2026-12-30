@@ -10,6 +10,10 @@ import time
 from typing import Optional
 
 
+class LLMError(Exception):
+    """El modelo no ha podido dar una respuesta válida."""
+
+
 class LLMClient:
     def __init__(
         self,
@@ -51,35 +55,37 @@ class LLMClient:
 
         last_error = None
         for attempt in range(1, self.max_retries + 1):
+            wait = 5 * attempt
             try:
                 response = requests.post(
                     f"{self.base_url}/chat/completions",
-                    headers=headers,
-                    json=payload,
-                    timeout=60
+                    headers=headers, json=payload, timeout=60
                 )
-
-                if response.status_code == 429:
-                    wait = 8 * attempt
-                    print(f"   ⏳ Límite de peticiones (429). Esperando {wait}s (intento {attempt}/{self.max_retries})...")
-                    time.sleep(wait)
-                    last_error = "429 Too Many Requests"
-                    continue
-
-                response.raise_for_status()
-                data = response.json()
-                content = data["choices"][0]["message"]["content"]
-                return content
-
+                if response.status_code == 429 or response.status_code >= 500:
+                    last_error = f"HTTP {response.status_code}"
+                    try:
+                        wait = float(response.headers.get("retry-after", 8 * attempt))
+                    except ValueError:
+                        wait = 8 * attempt
+                    if wait > 120:
+                        raise LLMError(f"Cuota agotada: reintentar en {wait:.0f}s")
+                elif response.status_code >= 400:
+                    raise LLMError(f"HTTP {response.status_code}: {response.text[:200]}")
+                else:
+                    content = response.json()["choices"][0]["message"]["content"]
+                    if not content:
+                        raise LLMError("El modelo devolvió una respuesta vacía")
+                    return content
             except requests.exceptions.RequestException as e:
                 last_error = str(e)
-                if attempt < self.max_retries:
-                    time.sleep(5 * attempt)
-                    continue
-            except (KeyError, IndexError) as e:
-                return f"Error al parsear la respuesta del modelo: {str(e)}"
+            except (ValueError, KeyError, IndexError, TypeError) as e:
+                raise LLMError(f"Respuesta del modelo no válida: {e}")
 
-        return f"Error al llamar al modelo después de {self.max_retries} intentos: {last_error}"
+            if attempt < self.max_retries:
+                print(f"   ⏳ {last_error}. Reintento en {wait:.0f}s...")
+                time.sleep(wait)
+
+        raise LLMError(f"Fallo tras {self.max_retries} intentos: {last_error}")
 
 
 def create_grok_client(api_key: Optional[str] = None) -> LLMClient:
